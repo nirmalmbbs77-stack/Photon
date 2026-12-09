@@ -1,0 +1,6 @@
+{
+  "name": "Photon",
+  "description": "Ultra-minimalist dark-mode mobile gallery and visual memory journal with dynamic ambient color extraction and Gemini AI curation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
