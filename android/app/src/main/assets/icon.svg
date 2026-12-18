@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#000000"/>
+  <defs>
+    <radialGradient id="amberGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#E88D4F" stop-opacity="0.55"/>
+      <stop offset="65%" stop-color="#C86428" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <circle cx="256" cy="256" r="210" fill="url(#amberGlow)"/>
+  <circle cx="256" cy="256" r="118" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="4"/>
+  <circle cx="256" cy="256" r="30" fill="#FFFFFF"/>
+  <circle cx="256" cy="176" r="22" fill="#FFFFFF" fill-opacity="0.9"/>
+  <circle cx="325" cy="216" r="22" fill="#E88D4F"/>
+  <circle cx="325" cy="296" r="22" fill="#FFFFFF" fill-opacity="0.9"/>
+  <circle cx="256" cy="336" r="22" fill="#FFFFFF" fill-opacity="0.9"/>
+  <circle cx="187" cy="296" r="22" fill="#E88D4F"/>
+  <circle cx="187" cy="216" r="22" fill="#FFFFFF" fill-opacity="0.9"/>
+</svg>

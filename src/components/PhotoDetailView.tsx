@@ -1,6 +1,20 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion, PanInfo } from 'motion/react';
-import { Check, ChevronLeft, Heart, Loader2, Sparkles, Wand2 } from 'lucide-react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  animate,
+  AnimationPlaybackControls,
+  motion,
+  PanInfo,
+  useMotionValue,
+} from 'motion/react';
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Heart,
+  Loader2,
+  Sparkles,
+  Wand2,
+} from 'lucide-react';
 import { DetailOrigin, PhotoItem } from '../types/photon';
 import { formatDetailDate, getDayNumber } from '../data/samplePhotos';
 import { hexToRgba } from '../utils/colorExtractor';
@@ -18,6 +32,9 @@ interface PhotoDetailViewProps {
   onOpenInEditor: (photo: PhotoItem) => void;
 }
 
+const SLIDE_GAP = 16;
+const SIDE_PADDING = 16;
+
 export const PhotoDetailView: React.FC<PhotoDetailViewProps> = ({
   photos,
   activePhoto,
@@ -34,19 +51,74 @@ export const PhotoDetailView: React.FC<PhotoDetailViewProps> = ({
   const [draftTitle, setDraftTitle] = useState(activePhoto.title);
   const [isGeneratingTitle, setIsGeneratingTitle] = useState(false);
   const [titleError, setTitleError] = useState<string | null>(null);
-  const [direction, setDirection] = useState(0);
+
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const scrubberRef = useRef<HTMLDivElement | null>(null);
   const activeTileRef = useRef<HTMLButtonElement | null>(null);
+  const animControlsRef = useRef<AnimationPlaybackControls | null>(null);
+  const hasPositionedRef = useRef(false);
+  const isDraggingRef = useRef(false);
 
-  // Ordered timeline for filmstrip scrubber & swipe navigation (chronological by date asc/desc so Dec 28,29,30,31 sit right together!)
+  const [cardWidth, setCardWidth] = useState<number>(366);
+  const trackX = useMotionValue(0);
+
+  // Ordered timeline for filmstrip scrubber & horizontal sliding
   const orderedPhotos = useMemo(() => {
     return [...photos].sort((a, b) => a.date.localeCompare(b.date));
   }, [photos]);
 
-  const currentIndex = useMemo(
-    () => orderedPhotos.findIndex((p) => p.id === activePhoto.id),
-    [orderedPhotos, activePhoto.id]
-  );
+  const currentIndex = useMemo(() => {
+    const idx = orderedPhotos.findIndex((p) => p.id === activePhoto.id);
+    return idx >= 0 ? idx : 0;
+  }, [orderedPhotos, activePhoto.id]);
+
+  const stride = cardWidth + SLIDE_GAP;
+  const maxDragLeft = -Math.max(0, orderedPhotos.length - 1) * stride;
+
+  // Measure the responsive hero stage width (viewport - 32px, max 398px)
+  useLayoutEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+
+    const updateWidth = () => {
+      const stageW = el.clientWidth;
+      if (stageW > 0) {
+        const nextCardW = Math.min(398, Math.max(240, stageW - SIDE_PADDING * 2));
+        setCardWidth(nextCardW);
+      }
+    };
+
+    updateWidth();
+    const observer = new ResizeObserver(updateWidth);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  // Snap synchronously on initial mount / width change, spring smoothly when index changes
+  useLayoutEffect(() => {
+    const targetX = -currentIndex * stride;
+    if (!hasPositionedRef.current) {
+      hasPositionedRef.current = true;
+      trackX.set(targetX);
+      return;
+    }
+
+    if (isDraggingRef.current) return;
+
+    animControlsRef.current?.stop();
+    animControlsRef.current = animate(trackX, targetX, {
+      type: 'spring',
+      stiffness: 340,
+      damping: 34,
+      mass: 0.85,
+    });
+  }, [currentIndex, stride, trackX]);
+
+  useEffect(() => {
+    return () => {
+      animControlsRef.current?.stop();
+    };
+  }, []);
 
   useEffect(() => {
     setDraftTitle(activePhoto.title);
@@ -65,6 +137,25 @@ export const PhotoDetailView: React.FC<PhotoDetailViewProps> = ({
     }
   }, [activePhoto.id]);
 
+  const goToIndex = useCallback(
+    (nextIdx: number) => {
+      const clamped = Math.max(0, Math.min(orderedPhotos.length - 1, nextIdx));
+      const target = orderedPhotos[clamped];
+      if (!target) return;
+      if (target.id !== activePhoto.id) {
+        onSelectPhoto(target);
+      } else {
+        animControlsRef.current?.stop();
+        animControlsRef.current = animate(trackX, -clamped * stride, {
+          type: 'spring',
+          stiffness: 360,
+          damping: 34,
+        });
+      }
+    },
+    [orderedPhotos, activePhoto.id, onSelectPhoto, trackX, stride]
+  );
+
   // Keyboard navigation
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -72,24 +163,46 @@ export const PhotoDetailView: React.FC<PhotoDetailViewProps> = ({
       if (e.key === 'Escape') {
         onBack();
       } else if (e.key === 'ArrowRight' && currentIndex < orderedPhotos.length - 1) {
-        setDirection(1);
-        onSelectPhoto(orderedPhotos[currentIndex + 1]);
+        goToIndex(currentIndex + 1);
       } else if (e.key === 'ArrowLeft' && currentIndex > 0) {
-        setDirection(-1);
-        onSelectPhoto(orderedPhotos[currentIndex - 1]);
+        goToIndex(currentIndex - 1);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [currentIndex, orderedPhotos, isEditingTitle, onBack, onSelectPhoto]);
+  }, [currentIndex, orderedPhotos.length, isEditingTitle, onBack, goToIndex]);
+
+  const handleDragStart = () => {
+    isDraggingRef.current = true;
+    animControlsRef.current?.stop();
+  };
 
   const handleDragEnd = (_event: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
-    if (info.offset.x < -55 && currentIndex < orderedPhotos.length - 1) {
-      setDirection(1);
-      onSelectPhoto(orderedPhotos[currentIndex + 1]);
-    } else if (info.offset.x > 55 && currentIndex > 0) {
-      setDirection(-1);
-      onSelectPhoto(orderedPhotos[currentIndex - 1]);
+    isDraggingRef.current = false;
+
+    const dragThreshold = Math.min(72, cardWidth * 0.2);
+    const velocityThreshold = 260;
+
+    let targetIndex = currentIndex;
+    if (info.offset.x < -dragThreshold || info.velocity.x < -velocityThreshold) {
+      targetIndex = Math.min(orderedPhotos.length - 1, currentIndex + 1);
+    } else if (info.offset.x > dragThreshold || info.velocity.x > velocityThreshold) {
+      targetIndex = Math.max(0, currentIndex - 1);
+    } else {
+      // Also support snapping to whichever slide center is nearest after a multi-slide flick
+      const projected = Math.round(-trackX.get() / stride);
+      targetIndex = Math.max(0, Math.min(orderedPhotos.length - 1, projected));
+    }
+
+    if (targetIndex !== currentIndex) {
+      onSelectPhoto(orderedPhotos[targetIndex]);
+    } else {
+      animControlsRef.current?.stop();
+      animControlsRef.current = animate(trackX, -currentIndex * stride, {
+        type: 'spring',
+        stiffness: 360,
+        damping: 34,
+      });
     }
   };
 
@@ -138,6 +251,9 @@ export const PhotoDetailView: React.FC<PhotoDetailViewProps> = ({
       : origin === 'studio'
         ? 'Studio'
         : 'Home';
+
+  const canGoPrev = currentIndex > 0;
+  const canGoNext = currentIndex < orderedPhotos.length - 1;
 
   return (
     <motion.div
@@ -214,43 +330,90 @@ export const PhotoDetailView: React.FC<PhotoDetailViewProps> = ({
         </div>
       </div>
 
-      {/* Centered Date Pill + Hero Photo Card */}
+      {/* Centered Date Pill + Real-Time Sliding Hero Photo Carousel */}
       <div className="relative z-10 mt-1 flex flex-1 flex-col items-center justify-center">
         <div className="mb-3.5 rounded-full border border-white/[0.06] bg-white/[0.08] px-[14px] py-[5px] text-[12px] font-normal text-[#D1D1D6] backdrop-blur-md">
           {formatDetailDate(activePhoto.date)}
         </div>
 
-        {/* Swipeable Hero Card */}
-        <div className="relative w-[calc(100%-32px)] max-w-[398px]">
-          <AnimatePresence mode="popLayout" initial={false} custom={direction}>
-            <motion.div
-              key={activePhoto.id}
-              custom={direction}
-              initial={{ opacity: 0, x: direction >= 0 ? 44 : -44, scale: 0.97 }}
-              animate={{ opacity: 1, x: 0, scale: 1 }}
-              exit={{ opacity: 0, x: direction >= 0 ? -44 : 44, scale: 0.97 }}
-              transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-              drag="x"
-              dragConstraints={{ left: 0, right: 0 }}
-              dragElastic={0.22}
-              onDragEnd={handleDragEnd}
-              className="relative aspect-[3/4.2] w-full cursor-grab overflow-hidden rounded-[28px] bg-[#121214] active:cursor-grabbing"
-              style={{
-                boxShadow: `0 22px 54px rgba(0,0,0,0.75), 0 0 42px ${hexToRgba(
-                  ambientColor,
-                  ambientGlowEnabled ? 0.22 : 0
-                )}`,
-              }}
+        {/* Full-Width Interactive Sliding Viewport */}
+        <div
+          ref={stageRef}
+          className="group relative w-full overflow-x-hidden py-4 -my-4"
+        >
+          <motion.div
+            drag="x"
+            dragDirectionLock
+            dragConstraints={{ left: maxDragLeft, right: 0 }}
+            dragElastic={0.18}
+            dragMomentum={false}
+            onDragStart={handleDragStart}
+            onDragEnd={handleDragEnd}
+            style={{
+              x: trackX,
+              touchAction: 'pan-y',
+              paddingLeft: `calc(50% - ${cardWidth / 2}px)`,
+              paddingRight: `calc(50% - ${cardWidth / 2}px)`,
+              gap: `${SLIDE_GAP}px`,
+            }}
+            className="flex cursor-grab items-center active:cursor-grabbing"
+          >
+            {orderedPhotos.map((item, idx) => {
+              const isActive = idx === currentIndex;
+              const isNear = Math.abs(idx - currentIndex) <= 2;
+
+              return (
+                <div
+                  key={item.id}
+                  style={{
+                    width: `${cardWidth}px`,
+                    boxShadow: isActive
+                      ? `0 22px 54px rgba(0,0,0,0.75), 0 0 42px ${hexToRgba(
+                          ambientColor,
+                          ambientGlowEnabled ? 0.24 : 0
+                        )}`
+                      : '0 14px 32px rgba(0,0,0,0.55)',
+                  }}
+                  className={`relative aspect-[3/4.2] shrink-0 overflow-hidden rounded-[28px] bg-[#121214] transition-opacity duration-200 ${
+                    isActive ? 'opacity-100' : 'opacity-75'
+                  }`}
+                >
+                  {isNear && (
+                    <img
+                      src={item.src}
+                      alt={item.title}
+                      loading="eager"
+                      draggable={false}
+                      referrerPolicy="no-referrer"
+                      className="pointer-events-none h-full w-full select-none object-cover"
+                    />
+                  )}
+                </div>
+              );
+            })}
+          </motion.div>
+
+          {/* Subtle Left / Right Slide Controls */}
+          {canGoPrev && (
+            <button
+              type="button"
+              onClick={() => goToIndex(currentIndex - 1)}
+              aria-label="Previous photo"
+              className="absolute left-6 top-1/2 z-20 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-white/10 bg-black/40 text-white/80 opacity-65 backdrop-blur-md transition hover:bg-black/65 hover:text-white hover:opacity-100 active:scale-90 sm:opacity-0 sm:group-hover:opacity-100"
             >
-              <img
-                src={activePhoto.src}
-                alt={activePhoto.title}
-                draggable={false}
-                referrerPolicy="no-referrer"
-                className="h-full w-full object-cover"
-              />
-            </motion.div>
-          </AnimatePresence>
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+          )}
+          {canGoNext && (
+            <button
+              type="button"
+              onClick={() => goToIndex(currentIndex + 1)}
+              aria-label="Next photo"
+              className="absolute right-6 top-1/2 z-20 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-white/10 bg-black/40 text-white/80 opacity-65 backdrop-blur-md transition hover:bg-black/65 hover:text-white hover:opacity-100 active:scale-90 sm:opacity-0 sm:group-hover:opacity-100"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          )}
         </div>
 
         {/* Editorial Metadata Block */}
@@ -344,11 +507,7 @@ export const PhotoDetailView: React.FC<PhotoDetailViewProps> = ({
                 key={item.id}
                 ref={isActive ? activeTileRef : null}
                 type="button"
-                onClick={() => {
-                  const targetIdx = orderedPhotos.findIndex((p) => p.id === item.id);
-                  setDirection(targetIdx >= currentIndex ? 1 : -1);
-                  onSelectPhoto(item);
-                }}
+                onClick={() => onSelectPhoto(item)}
                 aria-label={`Switch to ${item.title} (${formatDetailDate(item.date)})`}
                 className={`relative h-[50px] w-[46px] shrink-0 overflow-hidden rounded-[12px] transition-all duration-200 active:scale-95 ${
                   isActive ? 'opacity-100 scale-[1.03]' : 'opacity-75 hover:opacity-95'
