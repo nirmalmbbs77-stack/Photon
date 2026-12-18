@@ -1,6 +1,6 @@
 # Photon Android Gradle Project (APK Build)
 
-This folder is a complete Android Studio / Gradle project that packages the Photon OLED mobile gallery web app into a standalone Android APK (`com.photon.gallery`).
+This folder is a complete Android Studio / Gradle Kotlin DSL project that packages the Photon OLED mobile gallery web app into a standalone Android APK (`com.photon.gallery`).
 
 ## Build the APK
 
@@ -8,14 +8,13 @@ This folder is a complete Android Studio / Gradle project that packages the Phot
    ```bash
    npm run android:sync
    ```
-2. Open the `android/` folder in **Android Studio** (or build via Gradle CLI with JDK 17 and Android SDK 35 installed):
-   - **Android Studio**: **Build > Build Bundle(s) / APK(s) > Build APK(s)**
-   - **Gradle CLI**:
-     ```bash
-     gradle -p android assembleDebug
-     # or release APK:
-     gradle -p android assembleRelease
-     ```
-3. Output APK location:
-   - Debug: `android/app/build/outputs/apk/debug/Photon-debug-v1.0.0.apk`
-   - Release: `android/app/build/outputs/apk/release/Photon-release-v1.0.0.apk`
+2. Open the `android/` folder in **Android Studio** or run Gradle from `android/` (requires JDK 17 and Android SDK 35):
+   ```bash
+   cd android
+   ./gradlew assembleDebug
+   # or if using system Gradle:
+   gradle assembleDebug
+   ```
+3. Output APK locations:
+   - Gradle output: `android/app/build/outputs/apk/debug/app-debug.apk`
+   - Post-build copy (automatically created by `copyDebugApk` after `assembleDebug`): `apk_download/app-debug.apk`
